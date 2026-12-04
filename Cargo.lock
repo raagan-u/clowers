@@ -342,8 +342,11 @@ dependencies = [
 name = "clowers"
 version = "0.1.0"
 dependencies = [
+ "clowers-collector",
+ "serde",
  "tauri",
  "tauri-build",
+ "tokio",
 ]
 
 [[package]]
