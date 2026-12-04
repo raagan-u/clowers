@@ -90,6 +90,11 @@ h2 {
   box-shadow: 0 0 0 4px rgba(166, 170, 163, 0.18);
 }
 
+.status-dot-connected {
+  background: #3f8250;
+  box-shadow: 0 0 0 4px rgba(63, 130, 80, 0.16);
+}
+
 .toolbar {
   margin-bottom: 16px;
 }
@@ -125,8 +130,8 @@ h2 {
 
 .event-panel {
   min-height: 390px;
-  display: grid;
-  place-items: center;
+  max-height: calc(100vh - 220px);
+  display: flex;
   overflow: hidden;
   border: 1px solid #d9dbd5;
   border-radius: 10px;
@@ -135,6 +140,7 @@ h2 {
 }
 
 .empty-state {
+  margin: auto;
   padding: 32px;
   text-align: center;
 }
@@ -143,6 +149,49 @@ h2 {
   margin-bottom: 6px;
   color: #3f443d;
   font-weight: 650;
+}
+
+.event-list {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.event-row {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 18px;
+  border-bottom: 1px solid #e4e5df;
+  color: #41463f;
+  font-size: 0.86rem;
+}
+
+.event-row:last-child {
+  border-bottom: 0;
+}
+
+.event-row time {
+  color: #898e86;
+  font-variant-numeric: tabular-nums;
+}
+
+.event-description {
+  min-width: 0;
+}
+
+.event-description code {
+  color: #252a24;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.83rem;
+  font-weight: 600;
+}
+
+.event-row-error {
+  background: #fff7f4;
+  color: #9b3f31;
 }
 
 @media (max-width: 700px) {
