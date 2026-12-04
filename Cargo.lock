@@ -375,6 +375,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "clowers-demo"
+version = "0.1.0"
+dependencies = [
+ "clowers-client",
+ "tracing",
+]
+
+[[package]]
 name = "clowers-protocol"
 version = "0.1.0"
 dependencies = [

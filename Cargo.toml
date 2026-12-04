@@ -3,6 +3,7 @@ members = [
     "crates/clowers-client",
     "crates/clowers-collector",
     "crates/clowers-protocol",
+    "examples/rust-demo",
     "src-tauri",
 ]
 resolver = "2"
