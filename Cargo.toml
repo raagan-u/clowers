@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/clowers-client",
     "crates/clowers-collector",
     "crates/clowers-protocol",
     "src-tauri",
