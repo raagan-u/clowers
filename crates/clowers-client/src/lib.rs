@@ -261,7 +261,14 @@ impl EventSender {
                     }
                 };
 
-                runtime.block_on(run_sender(endpoint, events_rx, ready_tx));
+                // The transport must not observe itself. Without a thread-local
+                // no-op subscriber, WebSocket trace logs become Clowers events,
+                // and sending those events produces yet more WebSocket logs.
+                let no_subscriber =
+                    tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
+                tracing::dispatcher::with_default(&no_subscriber, || {
+                    runtime.block_on(run_sender(endpoint, events_rx, ready_tx));
+                });
             })
             .map_err(|error| ConnectError(error.to_string()))?;
 
