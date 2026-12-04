@@ -350,6 +350,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "clowers-client"
+version = "0.1.0"
+dependencies = [
+ "clowers-collector",
+ "clowers-protocol",
+ "futures-util",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "clowers-collector"
 version = "0.1.0"
 dependencies = [
