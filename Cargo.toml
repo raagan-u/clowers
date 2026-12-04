@@ -1,5 +1,9 @@
 [workspace]
-members = ["crates/clowers-protocol", "src-tauri"]
+members = [
+    "crates/clowers-collector",
+    "crates/clowers-protocol",
+    "src-tauri",
+]
 resolver = "2"
 
 [profile.release]

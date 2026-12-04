@@ -1,0 +1,14 @@
+[package]
+name = "clowers-collector"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+clowers-protocol = { path = "../clowers-protocol" }
+futures-util = "0.3"
+serde_json = "1"
+tokio = { version = "1", features = ["net", "rt", "sync"] }
+tokio-tungstenite = "0.30"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
