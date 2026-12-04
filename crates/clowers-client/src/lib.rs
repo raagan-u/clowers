@@ -1,11 +1,243 @@
-use std::{error::Error, fmt, thread};
+use std::{
+    collections::BTreeMap,
+    error::Error,
+    fmt,
+    sync::atomic::{AtomicU64, Ordering},
+    thread,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
-use clowers_protocol::RuntimeEvent;
+use clowers_protocol::{PROTOCOL_VERSION, RuntimeEvent, RuntimeEventKind};
 use futures_util::SinkExt;
+use serde_json::Value;
 use tokio::{runtime, sync::mpsc};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tracing::{
+    Event, Metadata, Subscriber,
+    field::{Field, Visit},
+    span::{Attributes, Id},
+};
+use tracing_subscriber::{
+    Layer,
+    layer::Context,
+    prelude::*,
+    registry::{LookupSpan, Registry},
+    util::SubscriberInitExt,
+};
 
 const EVENT_BUFFER_CAPACITY: usize = 1_024;
+pub const DEFAULT_COLLECTOR_ENDPOINT: &str = "ws://127.0.0.1:7331";
+
+pub fn init() -> Result<(), InitError> {
+    init_with_endpoint(DEFAULT_COLLECTOR_ENDPOINT)
+}
+
+pub fn init_with_endpoint(endpoint: impl Into<String>) -> Result<(), InitError> {
+    let layer = ClowersLayer::connect(endpoint).map_err(InitError::Connect)?;
+
+    Registry::default()
+        .with(layer)
+        .try_init()
+        .map_err(|error| InitError::SetGlobalSubscriber(error.to_string()))
+}
+
+pub struct ClowersLayer {
+    sender: EventSender,
+    session_id: String,
+    sequence: AtomicU64,
+}
+
+impl ClowersLayer {
+    pub fn connect(endpoint: impl Into<String>) -> Result<Self, ConnectError> {
+        let started_at = unix_timestamp_micros();
+
+        Ok(Self {
+            sender: EventSender::connect(endpoint)?,
+            session_id: format!("{}-{started_at}", std::process::id()),
+            sequence: AtomicU64::new(1),
+        })
+    }
+
+    fn emit(
+        &self,
+        metadata: &Metadata<'_>,
+        kind: RuntimeEventKind,
+        span_id: Option<String>,
+        parent_span_id: Option<String>,
+        name: String,
+        fields: BTreeMap<String, Value>,
+    ) {
+        let event = RuntimeEvent {
+            protocol_version: PROTOCOL_VERSION,
+            session_id: self.session_id.clone(),
+            sequence: self.sequence.fetch_add(1, Ordering::Relaxed),
+            timestamp_unix_micros: unix_timestamp_micros(),
+            kind,
+            span_id,
+            parent_span_id,
+            name,
+            level: Some(metadata.level().as_str().into()),
+            target: Some(metadata.target().into()),
+            module_path: metadata.module_path().map(Into::into),
+            file: metadata.file().map(Into::into),
+            line: metadata.line(),
+            fields,
+        };
+
+        let _ = self.sender.send(event);
+    }
+}
+
+impl<S> Layer<S> for ClowersLayer
+where
+    S: Subscriber + for<'lookup> LookupSpan<'lookup>,
+{
+    fn on_new_span(&self, attributes: &Attributes<'_>, id: &Id, context: Context<'_, S>) {
+        let metadata = attributes.metadata();
+        let parent_span_id = attributes.parent().map(span_id).or_else(|| {
+            attributes
+                .is_contextual()
+                .then(|| context.current_span().id().map(span_id))
+                .flatten()
+        });
+        let mut visitor = JsonVisitor::default();
+        attributes.record(&mut visitor);
+
+        self.emit(
+            metadata,
+            RuntimeEventKind::SpanCreated,
+            Some(span_id(id)),
+            parent_span_id,
+            metadata.name().into(),
+            visitor.fields,
+        );
+    }
+
+    fn on_enter(&self, id: &Id, context: Context<'_, S>) {
+        let Some(span) = context.span(id) else {
+            return;
+        };
+        let metadata = span.metadata();
+        let parent_span_id = span.parent().map(|parent| span_id(&parent.id()));
+
+        self.emit(
+            metadata,
+            RuntimeEventKind::SpanEntered,
+            Some(span_id(id)),
+            parent_span_id,
+            metadata.name().into(),
+            BTreeMap::new(),
+        );
+    }
+
+    fn on_exit(&self, id: &Id, context: Context<'_, S>) {
+        let Some(span) = context.span(id) else {
+            return;
+        };
+        let metadata = span.metadata();
+        let parent_span_id = span.parent().map(|parent| span_id(&parent.id()));
+
+        self.emit(
+            metadata,
+            RuntimeEventKind::SpanExited,
+            Some(span_id(id)),
+            parent_span_id,
+            metadata.name().into(),
+            BTreeMap::new(),
+        );
+    }
+
+    fn on_event(&self, event: &Event<'_>, context: Context<'_, S>) {
+        let metadata = event.metadata();
+        let (current_span_id, parent_span_id) = context
+            .event_span(event)
+            .map(|span| {
+                (
+                    Some(span_id(&span.id())),
+                    span.parent().map(|parent| span_id(&parent.id())),
+                )
+            })
+            .unwrap_or((None, None));
+        let mut visitor = JsonVisitor::default();
+        event.record(&mut visitor);
+        let name = visitor
+            .fields
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_else(|| metadata.name())
+            .to_owned();
+        let kind = if *metadata.level() == tracing::Level::ERROR {
+            RuntimeEventKind::Error
+        } else {
+            RuntimeEventKind::Event
+        };
+
+        self.emit(
+            metadata,
+            kind,
+            current_span_id,
+            parent_span_id,
+            name,
+            visitor.fields,
+        );
+    }
+}
+
+fn unix_timestamp_micros() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_micros()
+        .try_into()
+        .unwrap_or(u64::MAX)
+}
+
+fn span_id(id: &Id) -> String {
+    id.into_u64().to_string()
+}
+
+#[derive(Default)]
+struct JsonVisitor {
+    fields: BTreeMap<String, Value>,
+}
+
+impl Visit for JsonVisitor {
+    fn record_f64(&mut self, field: &Field, value: f64) {
+        self.fields.insert(field.name().into(), Value::from(value));
+    }
+
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        self.fields.insert(field.name().into(), Value::from(value));
+    }
+
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+        let value = if value <= MAX_SAFE_INTEGER {
+            Value::from(value)
+        } else {
+            Value::from(value.to_string())
+        };
+        self.fields.insert(field.name().into(), value);
+    }
+
+    fn record_bool(&mut self, field: &Field, value: bool) {
+        self.fields.insert(field.name().into(), Value::from(value));
+    }
+
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.fields.insert(field.name().into(), Value::from(value));
+    }
+
+    fn record_error(&mut self, field: &Field, value: &(dyn Error + 'static)) {
+        self.fields
+            .insert(field.name().into(), Value::from(value.to_string()));
+    }
+
+    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
+        self.fields
+            .insert(field.name().into(), Value::from(format!("{value:?}")));
+    }
+}
 
 #[derive(Clone)]
 pub struct EventSender {
@@ -109,6 +341,28 @@ impl fmt::Display for SendError {
 
 impl Error for SendError {}
 
+#[derive(Debug)]
+pub enum InitError {
+    Connect(ConnectError),
+    SetGlobalSubscriber(String),
+}
+
+impl fmt::Display for InitError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Connect(error) => error.fmt(formatter),
+            Self::SetGlobalSubscriber(error) => {
+                write!(
+                    formatter,
+                    "failed to install Clowers tracing layer: {error}"
+                )
+            }
+        }
+    }
+}
+
+impl Error for InitError {}
+
 #[cfg(test)]
 mod tests {
     use std::{collections::BTreeMap, time::Duration};
@@ -154,6 +408,67 @@ mod tests {
             next_update(&mut updates_rx).await,
             CollectorUpdate::ClientDisconnected
         );
+
+        collector.abort();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn tracing_layer_emits_span_lifecycle_and_events() {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("test listener should bind");
+        let address = listener
+            .local_addr()
+            .expect("test listener should have an address");
+        let (updates_tx, mut updates_rx) = mpsc::channel(16);
+        let collector = tokio::spawn(serve(listener, updates_tx));
+
+        let layer =
+            tokio::task::spawn_blocking(move || ClowersLayer::connect(format!("ws://{address}")))
+                .await
+                .expect("layer task should complete")
+                .expect("layer should connect");
+
+        assert_eq!(
+            next_update(&mut updates_rx).await,
+            CollectorUpdate::ClientConnected
+        );
+
+        let subscriber = Registry::default().with(layer);
+        tracing::subscriber::with_default(subscriber, || {
+            let process_order = tracing::info_span!("process_order", order_id = 42_u64);
+            let _process_order_guard = process_order.enter();
+            let validate_order = tracing::info_span!("validate_order");
+            let validate_order_guard = validate_order.enter();
+
+            tracing::info!(step = "validation", "validating order");
+            tracing::error!(reason = "invalid address", "order rejected");
+
+            drop(validate_order_guard);
+        });
+
+        let mut events = Vec::new();
+        for _ in 0..8 {
+            let CollectorUpdate::RuntimeEvent(event) = next_update(&mut updates_rx).await else {
+                panic!("expected a runtime event");
+            };
+            events.push(event);
+        }
+
+        assert_eq!(events[0].kind, RuntimeEventKind::SpanCreated);
+        assert_eq!(events[0].name, "process_order");
+        assert_eq!(events[0].fields.get("order_id"), Some(&Value::from(42)));
+        assert_eq!(events[1].kind, RuntimeEventKind::SpanEntered);
+        assert_eq!(events[2].kind, RuntimeEventKind::SpanCreated);
+        assert_eq!(events[2].name, "validate_order");
+        assert_eq!(events[2].parent_span_id, events[0].span_id);
+        assert_eq!(events[3].kind, RuntimeEventKind::SpanEntered);
+        assert_eq!(events[4].kind, RuntimeEventKind::Event);
+        assert_eq!(events[4].span_id, events[2].span_id);
+        assert_eq!(events[4].parent_span_id, events[0].span_id);
+        assert_eq!(events[5].kind, RuntimeEventKind::Error);
+        assert_eq!(events[6].kind, RuntimeEventKind::SpanExited);
+        assert_eq!(events[7].kind, RuntimeEventKind::SpanExited);
 
         collector.abort();
     }
