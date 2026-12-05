@@ -407,7 +407,7 @@ mod tests {
 
         assert_eq!(
             next_update(&mut updates_rx).await,
-            CollectorUpdate::RuntimeEvent(event)
+            CollectorUpdate::RuntimeEvent(Box::new(event))
         );
 
         drop(sender);
@@ -459,7 +459,7 @@ mod tests {
             let CollectorUpdate::RuntimeEvent(event) = next_update(&mut updates_rx).await else {
                 panic!("expected a runtime event");
             };
-            events.push(event);
+            events.push(*event);
         }
 
         assert_eq!(events[0].kind, RuntimeEventKind::SpanCreated);
