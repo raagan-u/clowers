@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import "./App.css";
@@ -93,15 +99,29 @@ function App() {
             className={`status-dot ${connected ? "status-dot-connected" : ""}`}
             aria-hidden="true"
           />
-          {connected ? "Connected" : "Disconnected"}
+          <span>
+            <strong>{connected ? "Connected" : "Waiting"}</strong>
+            <small>{connected ? "Instrumented app online" : "No target connected"}</small>
+          </span>
         </div>
       </header>
 
       <main>
         <section className="toolbar" aria-label="Recording controls">
           <div>
-            <h2>Runtime events</h2>
-            <p>Events from the observed application will appear in order.</p>
+            <div className="section-title">
+              <h2>Execution journey</h2>
+              {recording && (
+                <span className="live-indicator">
+                  <span aria-hidden="true" /> Live
+                </span>
+              )}
+            </div>
+            <p>
+              {journey.length === 0
+                ? "Follow the observed application as it moves through instrumented code."
+                : `${journey.length} observed ${journey.length === 1 ? "step" : "steps"} in this recording.`}
+            </p>
           </div>
 
           <div className="actions">
@@ -132,19 +152,39 @@ function App() {
             </div>
           ) : (
             <ol className="event-list" ref={eventListRef}>
-              {journey.map(({ event, kind, depth, durationMicros }) => (
+              {journey.map(({ event, kind, depth, durationMicros }, index) => (
                 <li
-                  className={`event-row event-row-${kind}`}
+                  className={`event-row event-row-${kind} ${
+                    recording && index === journey.length - 1
+                      ? "event-row-current"
+                      : ""
+                  }`}
                   key={`${event.session_id}-${event.sequence}`}
-                  style={{ paddingLeft: `${18 + depth * 28}px` }}
+                  style={{ "--depth": depth } as CSSProperties}
                 >
                   <time>{formatTimestamp(event.timestamp_unix_micros)}</time>
-                  <span className="event-description">
-                    {journeyVerb(kind)} <code>{event.name}</code>
-                    {durationMicros !== undefined && (
-                      <span> · {formatDuration(durationMicros)}</span>
-                    )}
-                  </span>
+                  <div className="event-route">
+                    <span className="route-node" aria-hidden="true">
+                      <span />
+                    </span>
+                    <div className="event-card">
+                      <div className="event-description">
+                        <span className="event-verb">{journeyVerb(kind)}</span>
+                        <code>{event.name}</code>
+                        {durationMicros !== undefined && (
+                          <span className="duration">
+                            {formatDuration(durationMicros)}
+                          </span>
+                        )}
+                      </div>
+                      {event.file && (
+                        <span className="event-source">
+                          {event.file}
+                          {event.line ? `:${event.line}` : ""}
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </li>
               ))}
             </ol>
