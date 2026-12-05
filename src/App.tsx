@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import "./App.css";
 import type { RuntimeEvent, RuntimeEventKind } from "./runtimeEvent";
@@ -14,8 +15,8 @@ interface ConnectionStatus {
 function App() {
   const [connected, setConnected] = useState(false);
   const [recording, setRecording] = useState(false);
+  const [changingRecording, setChangingRecording] = useState(false);
   const [events, setEvents] = useState<RuntimeEvent[]>([]);
-  const recordingRef = useRef(false);
 
   useEffect(() => {
     let disposed = false;
@@ -26,14 +27,11 @@ function App() {
         setConnected(payload.connected);
 
         if (!payload.connected) {
-          recordingRef.current = false;
           setRecording(false);
         }
       }),
       listen<RuntimeEvent>(RUNTIME_EVENT, ({ payload }) => {
-        if (recordingRef.current) {
-          setEvents((current) => [...current, payload]);
-        }
+        setEvents((current) => [...current, payload]);
       }),
     ]).then((registered) => {
       if (disposed) {
@@ -49,15 +47,27 @@ function App() {
     };
   }, []);
 
-  function startRecording() {
+  async function startRecording() {
     setEvents([]);
-    recordingRef.current = true;
-    setRecording(true);
+    setChangingRecording(true);
+
+    try {
+      await invoke("start_recording");
+      setRecording(true);
+    } finally {
+      setChangingRecording(false);
+    }
   }
 
-  function stopRecording() {
-    recordingRef.current = false;
-    setRecording(false);
+  async function stopRecording() {
+    setChangingRecording(true);
+
+    try {
+      await invoke("stop_recording");
+      setRecording(false);
+    } finally {
+      setChangingRecording(false);
+    }
   }
 
   return (
@@ -88,7 +98,7 @@ function App() {
             <button
               className="button button-secondary"
               type="button"
-              disabled={!recording}
+              disabled={!recording || changingRecording}
               onClick={stopRecording}
             >
               Stop recording
@@ -96,7 +106,7 @@ function App() {
             <button
               className="button button-primary"
               type="button"
-              disabled={!connected || recording}
+              disabled={!connected || recording || changingRecording}
               onClick={startRecording}
             >
               Start recording

@@ -1,6 +1,6 @@
 use clowers_collector::{CollectorUpdate, DEFAULT_COLLECTOR_ADDR, RecordingState, serve};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, State};
 use tokio::{net::TcpListener, sync::mpsc};
 
 const CONNECTION_STATUS_EVENT: &str = "clowers://connection-status";
@@ -13,18 +13,32 @@ struct ConnectionStatus {
     client_count: usize,
 }
 
+#[tauri::command]
+fn start_recording(recording: State<'_, RecordingState>) {
+    recording.start();
+}
+
+#[tauri::command]
+fn stop_recording(recording: State<'_, RecordingState>) {
+    recording.stop();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let recording = RecordingState::default();
+
     tauri::Builder::default()
-        .setup(|app| {
-            start_collector(app.handle().clone());
+        .manage(recording.clone())
+        .invoke_handler(tauri::generate_handler![start_recording, stop_recording])
+        .setup(move |app| {
+            start_collector(app.handle().clone(), recording.clone());
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
 
-fn start_collector(app: AppHandle) {
+fn start_collector(app: AppHandle, recording: RecordingState) {
     tauri::async_runtime::spawn(async move {
         let listener = match TcpListener::bind(DEFAULT_COLLECTOR_ADDR).await {
             Ok(listener) => listener,
@@ -34,11 +48,10 @@ fn start_collector(app: AppHandle) {
             }
         };
         let (updates_tx, mut updates_rx) = mpsc::channel(1_024);
-        let recording = RecordingState::default();
-        recording.start();
+        let collector_recording = recording.clone();
 
         tauri::async_runtime::spawn(async move {
-            if let Err(error) = serve(listener, updates_tx, recording).await {
+            if let Err(error) = serve(listener, updates_tx, collector_recording).await {
                 eprintln!("collector stopped: {error}");
             }
         });
@@ -56,6 +69,9 @@ fn start_collector(app: AppHandle) {
                 }
                 CollectorUpdate::ClientDisconnected => {
                     client_count = client_count.saturating_sub(1);
+                    if client_count == 0 {
+                        recording.stop();
+                    }
                     emit_connection_status(&app, client_count);
                 }
             }
