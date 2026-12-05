@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import "./App.css";
-import type { RuntimeEvent, RuntimeEventKind } from "./runtimeEvent";
+import { buildJourney, type JourneyEntryKind } from "./journey";
+import type { RuntimeEvent } from "./runtimeEvent";
 
 const CONNECTION_STATUS_EVENT = "clowers://connection-status";
 const RUNTIME_EVENT = "clowers://runtime-event";
@@ -17,6 +18,8 @@ function App() {
   const [recording, setRecording] = useState(false);
   const [changingRecording, setChangingRecording] = useState(false);
   const [events, setEvents] = useState<RuntimeEvent[]>([]);
+  const eventListRef = useRef<HTMLOListElement>(null);
+  const journey = useMemo(() => buildJourney(events), [events]);
 
   useEffect(() => {
     let disposed = false;
@@ -46,6 +49,13 @@ function App() {
       unlisteners.forEach((unlisten) => unlisten());
     };
   }, []);
+
+  useEffect(() => {
+    eventListRef.current?.scrollTo({
+      top: eventListRef.current.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [journey.length]);
 
   async function startRecording() {
     setEvents([]);
@@ -115,21 +125,25 @@ function App() {
         </section>
 
         <section className="event-panel" aria-label="Runtime event list">
-          {events.length === 0 ? (
+          {journey.length === 0 ? (
             <div className="empty-state">
               <p className="empty-title">No runtime events yet</p>
               <p>{emptyStateMessage(connected, recording)}</p>
             </div>
           ) : (
-            <ol className="event-list">
-              {events.map((event) => (
+            <ol className="event-list" ref={eventListRef}>
+              {journey.map(({ event, kind, depth, durationMicros }) => (
                 <li
-                  className={`event-row event-row-${event.kind}`}
+                  className={`event-row event-row-${kind}`}
                   key={`${event.session_id}-${event.sequence}`}
+                  style={{ paddingLeft: `${18 + depth * 28}px` }}
                 >
                   <time>{formatTimestamp(event.timestamp_unix_micros)}</time>
                   <span className="event-description">
-                    {eventVerb(event.kind)} <code>{event.name}</code>
+                    {journeyVerb(kind)} <code>{event.name}</code>
+                    {durationMicros !== undefined && (
+                      <span> · {formatDuration(durationMicros)}</span>
+                    )}
                   </span>
                 </li>
               ))}
@@ -147,19 +161,24 @@ function emptyStateMessage(connected: boolean, recording: boolean) {
   return "Start recording to capture runtime events.";
 }
 
-function eventVerb(kind: RuntimeEventKind) {
+function journeyVerb(kind: JourneyEntryKind) {
   switch (kind) {
-    case "span_created":
-      return "created";
-    case "span_entered":
+    case "function_entered":
       return "entered";
-    case "span_exited":
-      return "exited";
+    case "function_exited":
+      return "returned from";
     case "error":
       return "error in";
-    case "event":
+    case "runtime_event":
       return "event";
   }
+}
+
+function formatDuration(durationMicros: number) {
+  const durationMillis = durationMicros / 1_000;
+  return durationMillis < 1
+    ? `${durationMicros} µs`
+    : `${durationMillis.toFixed(durationMillis < 10 ? 1 : 0)} ms`;
 }
 
 function formatTimestamp(timestampUnixMicros: number) {
