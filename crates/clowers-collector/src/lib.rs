@@ -1,4 +1,10 @@
-use std::io;
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use clowers_protocol::{PROTOCOL_VERSION, RuntimeEvent};
 use futures_util::StreamExt;
@@ -17,21 +23,46 @@ pub enum CollectorUpdate {
     ClientDisconnected,
 }
 
+#[derive(Clone, Default)]
+pub struct RecordingState {
+    recording: Arc<AtomicBool>,
+}
+
+impl RecordingState {
+    pub fn start(&self) {
+        self.recording.store(true, Ordering::Release);
+    }
+
+    pub fn stop(&self) {
+        self.recording.store(false, Ordering::Release);
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.recording.load(Ordering::Acquire)
+    }
+}
+
 pub async fn serve(
     listener: TcpListener,
     updates: mpsc::Sender<CollectorUpdate>,
+    recording: RecordingState,
 ) -> io::Result<()> {
     loop {
         let (stream, _) = listener.accept().await?;
         let updates = updates.clone();
+        let recording = recording.clone();
 
         tokio::spawn(async move {
-            handle_connection(stream, updates).await;
+            handle_connection(stream, updates, recording).await;
         });
     }
 }
 
-async fn handle_connection(stream: TcpStream, updates: mpsc::Sender<CollectorUpdate>) {
+async fn handle_connection(
+    stream: TcpStream,
+    updates: mpsc::Sender<CollectorUpdate>,
+    recording: RecordingState,
+) {
     let Ok(mut websocket) = accept_async(stream).await else {
         return;
     };
@@ -51,7 +82,8 @@ async fn handle_connection(stream: TcpStream, updates: mpsc::Sender<CollectorUpd
                     continue;
                 };
 
-                if event.protocol_version == PROTOCOL_VERSION
+                if recording.is_recording()
+                    && event.protocol_version == PROTOCOL_VERSION
                     && updates
                         .send(CollectorUpdate::RuntimeEvent(Box::new(event)))
                         .await
@@ -88,7 +120,8 @@ mod tests {
             .local_addr()
             .expect("test listener should have an address");
         let (updates_tx, mut updates_rx) = mpsc::channel(8);
-        let server = tokio::spawn(serve(listener, updates_tx));
+        let recording = RecordingState::default();
+        let server = tokio::spawn(serve(listener, updates_tx, recording.clone()));
 
         let (mut client, _) = connect_async(format!("ws://{address}"))
             .await
@@ -100,18 +133,29 @@ mod tests {
         );
 
         let event = runtime_event();
-        client
-            .send(Message::Text(
-                serde_json::to_string(&event)
-                    .expect("event should serialize")
-                    .into(),
-            ))
-            .await
-            .expect("event should send");
+        send_event(&mut client, &event).await;
+        assert!(
+            timeout(Duration::from_millis(50), updates_rx.recv())
+                .await
+                .is_err(),
+            "events outside a recording should be ignored"
+        );
+
+        recording.start();
+        send_event(&mut client, &event).await;
 
         assert_eq!(
             next_update(&mut updates_rx).await,
-            CollectorUpdate::RuntimeEvent(Box::new(event))
+            CollectorUpdate::RuntimeEvent(Box::new(event.clone()))
+        );
+
+        recording.stop();
+        send_event(&mut client, &event).await;
+        assert!(
+            timeout(Duration::from_millis(50), updates_rx.recv())
+                .await
+                .is_err(),
+            "events after a recording should be ignored"
         );
 
         client.close(None).await.expect("client should close");
@@ -121,6 +165,22 @@ mod tests {
         );
 
         server.abort();
+    }
+
+    async fn send_event(
+        client: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+        event: &RuntimeEvent,
+    ) {
+        client
+            .send(Message::Text(
+                serde_json::to_string(&event)
+                    .expect("event should serialize")
+                    .into(),
+            ))
+            .await
+            .expect("event should send");
     }
 
     async fn next_update(receiver: &mut mpsc::Receiver<CollectorUpdate>) -> CollectorUpdate {

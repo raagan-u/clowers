@@ -389,7 +389,9 @@ mod tests {
             .local_addr()
             .expect("test listener should have an address");
         let (updates_tx, mut updates_rx) = mpsc::channel(8);
-        let collector = tokio::spawn(serve(listener, updates_tx));
+        let recording = clowers_collector::RecordingState::default();
+        recording.start();
+        let collector = tokio::spawn(serve(listener, updates_tx, recording));
 
         let sender =
             tokio::task::spawn_blocking(move || EventSender::connect(format!("ws://{address}")))
@@ -428,7 +430,9 @@ mod tests {
             .local_addr()
             .expect("test listener should have an address");
         let (updates_tx, mut updates_rx) = mpsc::channel(16);
-        let collector = tokio::spawn(serve(listener, updates_tx));
+        let recording = clowers_collector::RecordingState::default();
+        recording.start();
+        let collector = tokio::spawn(serve(listener, updates_tx, recording));
 
         let layer =
             tokio::task::spawn_blocking(move || ClowersLayer::connect(format!("ws://{address}")))

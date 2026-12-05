@@ -1,4 +1,4 @@
-use clowers_collector::{CollectorUpdate, DEFAULT_COLLECTOR_ADDR, serve};
+use clowers_collector::{CollectorUpdate, DEFAULT_COLLECTOR_ADDR, RecordingState, serve};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter};
 use tokio::{net::TcpListener, sync::mpsc};
@@ -34,9 +34,11 @@ fn start_collector(app: AppHandle) {
             }
         };
         let (updates_tx, mut updates_rx) = mpsc::channel(1_024);
+        let recording = RecordingState::default();
+        recording.start();
 
         tauri::async_runtime::spawn(async move {
-            if let Err(error) = serve(listener, updates_tx).await {
+            if let Err(error) = serve(listener, updates_tx, recording).await {
                 eprintln!("collector stopped: {error}");
             }
         });
