@@ -13,7 +13,7 @@ pub const DEFAULT_COLLECTOR_ADDR: &str = "127.0.0.1:7331";
 #[derive(Debug, Clone, PartialEq)]
 pub enum CollectorUpdate {
     ClientConnected,
-    RuntimeEvent(RuntimeEvent),
+    RuntimeEvent(Box<RuntimeEvent>),
     ClientDisconnected,
 }
 
@@ -53,7 +53,7 @@ async fn handle_connection(stream: TcpStream, updates: mpsc::Sender<CollectorUpd
 
                 if event.protocol_version == PROTOCOL_VERSION
                     && updates
-                        .send(CollectorUpdate::RuntimeEvent(event))
+                        .send(CollectorUpdate::RuntimeEvent(Box::new(event)))
                         .await
                         .is_err()
                 {
@@ -111,7 +111,7 @@ mod tests {
 
         assert_eq!(
             next_update(&mut updates_rx).await,
-            CollectorUpdate::RuntimeEvent(event)
+            CollectorUpdate::RuntimeEvent(Box::new(event))
         );
 
         client.close(None).await.expect("client should close");
