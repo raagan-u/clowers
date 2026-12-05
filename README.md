@@ -14,6 +14,39 @@ Historical references: [U.S. Army, “My Lai at 50”](https://usacac.army.mil/A
 
 Clowers reports only what happened during the observed execution. It does not prove that paths which were not exercised are correct.
 
+## How the prototype works
+
+```text
+instrumented Rust app -> local WebSocket collector -> Tauri -> React journey
+```
+
+- `clowers-client` installs a `tracing` layer, converts spans and events into the shared Clowers protocol, and sends them from a bounded background worker.
+- `clowers-collector` accepts local WebSocket clients on `127.0.0.1:7331`, validates protocol versions, and forwards events only while the backend recording gate is open.
+- Tauri owns the recording controls and emits accepted events to the window.
+- React derives nesting, function duration, and the live journey from span IDs and parent relationships.
+
+The current Rust integration is explicit:
+
+```rust
+fn main() {
+    clowers::init().expect("connect to Clowers");
+    run_app();
+}
+
+#[tracing::instrument]
+fn run_app() {
+    tracing::info!("application started");
+}
+```
+
+Only instrumented spans and emitted tracing events are visible. This keeps the signal intentional, but it is not complete automatic coverage.
+
+## Exploring Linux uprobes
+
+A future experiment may use Linux uprobes and return probes to observe selected user-space function entry and return points without modifying the target source. This could provide an optional low-level path for binaries with usable symbols.
+
+Uprobes are not part of the current MVP. They are Linux-specific, operate on executable or library offsets, may require elevated tracing permissions, and become harder to map reliably across optimization, inlining, stripped symbols, and changing builds. They also lack the domain meaning supplied by explicit `tracing` spans, so they would complement rather than replace instrumentation. See the [Linux kernel uprobe tracer documentation](https://docs.kernel.org/trace/uprobetracer.html).
+
 ## Try the current prototype
 
 Start the Clowers desktop application:
