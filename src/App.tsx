@@ -7,6 +7,7 @@ import {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { open } from "@tauri-apps/plugin-dialog";
 import "./App.css";
 import { buildJourney, type JourneyEntryKind } from "./journey";
 import type { RuntimeEvent } from "./runtimeEvent";
@@ -19,11 +20,21 @@ interface ConnectionStatus {
   clientCount: number;
 }
 
+interface RepositoryContext {
+  name: string;
+  path: string;
+  currentBranch: string | null;
+  isDirty: boolean;
+}
+
 function App() {
   const [connected, setConnected] = useState(false);
   const [recording, setRecording] = useState(false);
   const [changingRecording, setChangingRecording] = useState(false);
   const [events, setEvents] = useState<RuntimeEvent[]>([]);
+  const [repository, setRepository] = useState<RepositoryContext | null>(null);
+  const [repositoryError, setRepositoryError] = useState<string | null>(null);
+  const [choosingRepository, setChoosingRepository] = useState(false);
   const eventListRef = useRef<HTMLOListElement>(null);
   const journey = useMemo(() => buildJourney(events), [events]);
 
@@ -86,6 +97,30 @@ function App() {
     }
   }
 
+  async function chooseRepository() {
+    setChoosingRepository(true);
+    setRepositoryError(null);
+
+    try {
+      const selectedPath = await open({
+        directory: true,
+        multiple: false,
+        title: "Choose a Git repository",
+      });
+
+      if (typeof selectedPath !== "string") return;
+
+      const context = await invoke<RepositoryContext>("inspect_repository", {
+        path: selectedPath,
+      });
+      setRepository(context);
+    } catch (error) {
+      setRepositoryError(readableError(error));
+    } finally {
+      setChoosingRepository(false);
+    }
+  }
+
   return (
     <div className="app-shell">
       <header className="app-header">
@@ -107,6 +142,57 @@ function App() {
       </header>
 
       <main>
+        <section className="repository-panel" aria-label="Repository context">
+          <div className="repository-copy">
+            <p className="eyebrow">Repository context</p>
+            {repository ? (
+              <>
+                <div className="repository-title">
+                  <h2>{repository.name}</h2>
+                  <span
+                    className={`worktree-state ${
+                      repository.isDirty ? "worktree-state-dirty" : ""
+                    }`}
+                  >
+                    {repository.isDirty ? "Uncommitted changes" : "Clean"}
+                  </span>
+                </div>
+                <div className="repository-details">
+                  <span>
+                    Branch <code>{repository.currentBranch ?? "Detached HEAD"}</code>
+                  </span>
+                  <span className="repository-path" title={repository.path}>
+                    {repository.path}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2>No repository selected</h2>
+                <p>Choose the Git repository whose runtime you want to observe.</p>
+              </>
+            )}
+            {repositoryError && (
+              <p className="repository-error" role="alert">
+                {repositoryError}
+              </p>
+            )}
+          </div>
+
+          <button
+            className="button button-secondary repository-button"
+            type="button"
+            disabled={choosingRepository}
+            onClick={chooseRepository}
+          >
+            {choosingRepository
+              ? "Choosing…"
+              : repository
+                ? "Change repository"
+                : "Choose repository"}
+          </button>
+        </section>
+
         <section className="toolbar" aria-label="Recording controls">
           <div>
             <div className="section-title">
@@ -193,6 +279,12 @@ function App() {
       </main>
     </div>
   );
+}
+
+function readableError(error: unknown) {
+  if (typeof error === "string") return error;
+  if (error instanceof Error) return error.message;
+  return "Clowers could not inspect the selected repository.";
 }
 
 function emptyStateMessage(connected: boolean, recording: boolean) {

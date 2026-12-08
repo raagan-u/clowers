@@ -46,6 +46,96 @@ button {
   margin-bottom: 34px;
 }
 
+.repository-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 28px;
+  padding: 16px 18px;
+  border: 1px solid rgba(117, 123, 113, 0.2);
+  border-radius: 12px;
+  background: rgba(250, 249, 245, 0.72);
+  box-shadow: 0 8px 28px rgba(42, 48, 40, 0.045);
+  backdrop-filter: blur(12px);
+}
+
+.repository-copy {
+  min-width: 0;
+}
+
+.repository-copy .eyebrow {
+  margin-bottom: 5px;
+}
+
+.repository-copy h2 {
+  margin-bottom: 0;
+}
+
+.repository-copy > p:not(.eyebrow, .repository-error) {
+  margin: 4px 0 0;
+  color: #7b8178;
+  font-size: 0.76rem;
+}
+
+.repository-title,
+.repository-details {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.repository-details {
+  min-width: 0;
+  margin-top: 7px;
+  color: #7b8178;
+  font-size: 0.7rem;
+}
+
+.repository-details code {
+  margin-left: 3px;
+  color: #495147;
+  font-size: inherit;
+  font-weight: 650;
+}
+
+.repository-path {
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 10px;
+  border-left: 1px solid #d6d9d2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.worktree-state {
+  padding: 3px 7px;
+  border: 1px solid rgba(65, 125, 79, 0.18);
+  border-radius: 999px;
+  color: #397448;
+  background: rgba(220, 238, 223, 0.56);
+  font-size: 0.58rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.worktree-state-dirty {
+  border-color: rgba(150, 111, 45, 0.2);
+  color: #88672c;
+  background: rgba(242, 229, 190, 0.48);
+}
+
+.repository-error {
+  margin: 8px 0 0;
+  color: #a44539;
+  font-size: 0.7rem;
+}
+
+.repository-button {
+  flex: 0 0 auto;
+}
+
 .eyebrow {
   margin: 0 0 3px;
   color: #6f756c;
@@ -204,8 +294,8 @@ h2 {
 }
 
 .event-panel {
-  min-height: 420px;
-  max-height: calc(100vh - 220px);
+  min-height: 360px;
+  max-height: calc(100vh - 340px);
   display: flex;
   overflow: hidden;
   border: 1px solid rgba(123, 129, 119, 0.22);
@@ -493,6 +583,28 @@ h2 {
   .toolbar {
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .repository-panel {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .repository-button {
+    width: 100%;
+  }
+
+  .repository-details {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .repository-path {
+    width: 100%;
+    padding: 0;
+    border: 0;
   }
 
   .actions {
