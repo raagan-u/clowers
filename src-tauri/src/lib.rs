@@ -1,3 +1,5 @@
+mod git;
+
 use clowers_collector::{CollectorUpdate, DEFAULT_COLLECTOR_ADDR, RecordingState, serve};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -23,13 +25,22 @@ fn stop_recording(recording: State<'_, RecordingState>) {
     recording.stop();
 }
 
+#[tauri::command]
+fn inspect_repository(path: String) -> Result<git::RepositoryContext, String> {
+    git::inspect_repository(&path)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let recording = RecordingState::default();
 
     tauri::Builder::default()
         .manage(recording.clone())
-        .invoke_handler(tauri::generate_handler![start_recording, stop_recording])
+        .invoke_handler(tauri::generate_handler![
+            start_recording,
+            stop_recording,
+            inspect_repository
+        ])
         .setup(move |app| {
             start_collector(app.handle().clone(), recording.clone());
             Ok(())
