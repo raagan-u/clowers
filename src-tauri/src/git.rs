@@ -64,6 +64,9 @@ fn git_stdout(path: &Path, args: &[&str]) -> Result<String, String> {
 fn run_git(path: &Path, args: &[&str]) -> Result<Output, String> {
     Command::new("git")
         .env("GIT_OPTIONAL_LOCKS", "0")
+        .arg("--no-pager")
+        .args(["-c", "core.fsmonitor=false"])
+        .args(["-c", "core.hooksPath=/dev/null"])
         .arg("-C")
         .arg(path)
         .args(args)
@@ -132,6 +135,28 @@ mod tests {
         assert!(!error.is_empty());
 
         fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inspection_does_not_execute_a_configured_fsmonitor_hook() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let repository = temporary_directory("fsmonitor");
+        let hook = repository.join("fsmonitor.sh");
+        let marker = repository.join("fsmonitor-ran");
+        git(&repository, &["init", "--quiet"]);
+        fs::write(&hook, format!("#!/bin/sh\n: > \"{}\"\n", marker.display())).unwrap();
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+        git(
+            &repository,
+            &["config", "core.fsmonitor", hook.to_str().unwrap()],
+        );
+
+        inspect_repository(repository.to_str().unwrap()).unwrap();
+
+        assert!(!marker.exists());
+        fs::remove_dir_all(repository).unwrap();
     }
 
     fn git(path: &Path, args: &[&str]) {
