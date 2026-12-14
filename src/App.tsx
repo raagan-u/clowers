@@ -35,6 +35,7 @@ function App() {
   const [repository, setRepository] = useState<RepositoryContext | null>(null);
   const [repositoryError, setRepositoryError] = useState<string | null>(null);
   const [choosingRepository, setChoosingRepository] = useState(false);
+  const [refreshingRepository, setRefreshingRepository] = useState(false);
   const eventListRef = useRef<HTMLOListElement>(null);
   const journey = useMemo(() => buildJourney(events), [events]);
 
@@ -75,10 +76,20 @@ function App() {
   }, [journey.length]);
 
   async function startRecording() {
-    setEvents([]);
     setChangingRecording(true);
+    setRepositoryError(null);
 
     try {
+      if (repository) {
+        try {
+          await inspectRepository(repository.path);
+        } catch (error) {
+          setRepositoryError(readableError(error));
+          return;
+        }
+      }
+
+      setEvents([]);
       await invoke("start_recording");
       setRecording(true);
     } finally {
@@ -110,15 +121,34 @@ function App() {
 
       if (typeof selectedPath !== "string") return;
 
-      const context = await invoke<RepositoryContext>("inspect_repository", {
-        path: selectedPath,
-      });
-      setRepository(context);
+      await inspectRepository(selectedPath);
     } catch (error) {
       setRepositoryError(readableError(error));
     } finally {
       setChoosingRepository(false);
     }
+  }
+
+  async function refreshRepository() {
+    if (!repository) return;
+
+    setRefreshingRepository(true);
+    setRepositoryError(null);
+
+    try {
+      await inspectRepository(repository.path);
+    } catch (error) {
+      setRepositoryError(readableError(error));
+    } finally {
+      setRefreshingRepository(false);
+    }
+  }
+
+  async function inspectRepository(path: string) {
+    const context = await invoke<RepositoryContext>("inspect_repository", {
+      path,
+    });
+    setRepository(context);
   }
 
   return (
@@ -165,11 +195,16 @@ function App() {
                     {repository.path}
                   </span>
                 </div>
+                <p className="repository-scope">
+                  <strong>Display-only context.</strong> Runtime events are not yet
+                  matched to this repository; any connected instrumented application
+                  may contribute events.
+                </p>
               </>
             ) : (
               <>
                 <h2>No repository selected</h2>
-                <p>Choose the Git repository whose runtime you want to observe.</p>
+                <p>Choose a Git repository to display beside observed runtime events.</p>
               </>
             )}
             {repositoryError && (
@@ -179,18 +214,40 @@ function App() {
             )}
           </div>
 
-          <button
-            className="button button-secondary repository-button"
-            type="button"
-            disabled={choosingRepository}
-            onClick={chooseRepository}
-          >
-            {choosingRepository
-              ? "Choosing…"
-              : repository
-                ? "Change repository"
-                : "Choose repository"}
-          </button>
+          <div className="repository-actions">
+            {repository && (
+              <button
+                className="button button-secondary"
+                type="button"
+                disabled={
+                  recording ||
+                  changingRecording ||
+                  choosingRepository ||
+                  refreshingRepository
+                }
+                onClick={refreshRepository}
+              >
+                {refreshingRepository ? "Refreshing…" : "Refresh"}
+              </button>
+            )}
+            <button
+              className="button button-secondary repository-button"
+              type="button"
+              disabled={
+                recording ||
+                changingRecording ||
+                choosingRepository ||
+                refreshingRepository
+              }
+              onClick={chooseRepository}
+            >
+              {choosingRepository
+                ? "Choosing…"
+                : repository
+                  ? "Change repository"
+                  : "Choose repository"}
+            </button>
+          </div>
         </section>
 
         <section className="toolbar" aria-label="Recording controls">
@@ -222,7 +279,13 @@ function App() {
             <button
               className="button button-primary"
               type="button"
-              disabled={!connected || recording || changingRecording}
+              disabled={
+                !connected ||
+                recording ||
+                changingRecording ||
+                refreshingRepository ||
+                choosingRepository
+              }
               onClick={startRecording}
             >
               Start recording

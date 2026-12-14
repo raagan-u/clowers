@@ -132,6 +132,23 @@ button {
   font-size: 0.7rem;
 }
 
+.repository-scope {
+  margin: 9px 0 0;
+  color: #77746a;
+  font-size: 0.66rem;
+  line-height: 1.45;
+}
+
+.repository-scope strong {
+  color: #625e52;
+}
+
+.repository-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
 .repository-button {
   flex: 0 0 auto;
 }
@@ -592,7 +609,15 @@ h2 {
   }
 
   .repository-button {
+    flex: 1;
+  }
+
+  .repository-actions {
     width: 100%;
+  }
+
+  .repository-actions .button {
+    flex: 1;
   }
 
   .repository-details {
